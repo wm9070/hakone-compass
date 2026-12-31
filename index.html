@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <title>箱根駅伝 方角マップ</title>
-<meta name="claude:search" content="箱根駅伝の中継所や名所が、今いる場所からどの方角にあるかを調べるスマホ向けのコンパス地図。地図は北が上のまま固定され、スマホを向けた方角が扇形で表示され、正面にある地点の名前、距離、方位、各区の何キロ地点かが分かる。往路と復路を切り替えられ、コースに1kmごと、拡大すると100mごとの点が付く。">
+<meta name="claude:search" content="箱根駅伝の中継所や名所が、今いる場所からどの方角にあるかを調べるスマホ向けのコンパス地図。地図は北が上で、2本指でひねると回り、ボタンで北向きに戻る。スマホを向けた方角が扇形で表示され、正面にある地点の名前、距離、方位、各区の何キロ地点かが分かる。往路と復路を切り替えられ、コースに1kmごと、拡大すると100mごとの点が付く。">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#c8102e">
 <style>
@@ -40,6 +40,9 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #tools button{border:1px solid var(--line);font-size:14px;padding:0 4px}
 #msg{position:absolute;left:10px;top:10px;right:10px;background:var(--bg);border-radius:10px;padding:8px 12px;font-size:14px;box-shadow:0 1px 4px #0004}
 #msg:empty{display:none}
+#north{position:absolute;left:8px;bottom:6px;width:52px;height:60px;padding:4px 0;font-size:13px;line-height:1.2;display:grid;place-items:center;align-content:center;box-shadow:0 1px 4px #0004}
+#north svg{width:30px;height:30px}#north .n{fill:#e0142f}#north .s{fill:var(--sub)}
+#north.on{width:76px;background:var(--ink);color:var(--bg)}
 #cred{position:absolute;right:8px;bottom:6px;display:grid;justify-items:end;gap:4px}
 #cred button{font-size:13px;padding:0 10px;box-shadow:0 1px 4px #0004}
 #cred a{font-size:13px;color:var(--ink);background:var(--bg);padding:1px 6px;border-radius:4px}
@@ -64,7 +67,8 @@ li button.f:not([aria-pressed=true]){background:light-dark(#ffe9ad,#4a3a0c)}
 @media(orientation:landscape) and (max-height:520px){body{display:grid;grid-template:auto minmax(0,1fr)/1fr 300px}#map{grid-area:1/1/3/2}header{grid-column:2}#name{font-size:24px}header{grid-template-columns:minmax(0,1fr)}#dir{grid-row:auto;grid-column:1;justify-self:start;margin:4px 0}#panel{grid-column:2;height:auto!important}#grip{display:none}#tools{padding-top:10px}}
 </style></head><body>
 <header><h1 id="mode">箱根駅伝 方角マップ</h1><div id="dir" role="group" aria-label="往路と復路の切り替え"><button data-d="0" aria-pressed="true">往路</button><button data-d="1" aria-pressed="false">復路</button></div><div id="name">方位を取得</div><div id="info"><span id="turn"></span><span id="dist"></span></div><div id="km"></div></header>
-<div id="map"><canvas id="cv" role="img" aria-label="現在地と箱根駅伝コースの地図。北が上"></canvas><div id="msg" role="status"></div>
+<div id="map"><canvas id="cv" role="img" aria-label="現在地と箱根駅伝コースの地図"></canvas><div id="msg" role="status"></div>
+<button id="north" aria-label="地図を北向きに戻す"><svg viewBox="0 0 30 30" aria-hidden="true"><path class="n" d="M15 1 21 15H9z"/><path class="s" d="M15 29 9 15h12z"/></svg><span>北</span></button>
 <div id="cred" hidden><button id="tileB" aria-pressed="true">詳細地図</button><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a></div>
 </div>
 <div id="panel"><div id="ctl"><button id="grip" aria-expanded="true" aria-controls="panel"><i></i><span id="gripT">下へスライドで隠す</span></button>
@@ -91,14 +95,17 @@ const bearing=(a,b)=>{const p=a[0]*R,q=b[0]*R,l=(b[1]-a[1])*R;return mod(Math.at
 const dist=(a,b)=>{const s=Math.sin((b[0]-a[0])*R/2),t=Math.sin((b[1]-a[1])*R/2);return 12742*Math.asin(Math.sqrt(s*s+Math.cos(a[0]*R)*Math.cos(b[0]*R)*t*t))};
 const km=d=>d<1?Math.round(d*1000/10)*10+'m':d.toFixed(d<100?1:0)+'km';
 const cv=$('cv'),c=cv.getContext('2d');let W=0,H=0,view={x:139.4,y:Y(35.45),s:500},B=[];
-const px=(a,o)=>[(X(o)-view.x)*view.s+W/2,(Y(a)-view.y)*view.s+H/2];
+let rot=0; // 地図の回転(ラジアン、時計回り)。0が北向き
+const px=(a,o)=>{const x=(X(o)-view.x)*view.s,y=(Y(a)-view.y)*view.s,C=Math.cos(rot),S=Math.sin(rot);return[C*x-S*y+W/2,S*x+C*y+H/2]};
+const off=(x,y)=>{const C=Math.cos(rot),S=Math.sin(rot);x-=W/2;y-=H/2;return[(C*x+S*y)/view.s,(C*y-S*x)/view.s]};
+const inv=(x,y)=>{const d=off(x,y);return[view.x+d[0],view.y+d[1]]},pin=(w,x,y)=>{const d=off(x,y);view.x=w[0]-d[0];view.y=w[1]-d[1]};
 // 各区のスタートからの距離。q=[区,km,0:スタート 1:途中 2:ゴール,1:大会の定点距離 0:補間値]
 const leg=q=>q[2]==0?`${q[0]}区スタート`:q[2]==2?`${q[0]}区ゴール ${q[1].toFixed(1)}km`:`${q[0]}区 ${q[3]?'':'約'}${q[1].toFixed(1)}km地点`;
 const kmText=p=>`${dir?'復路':'往路'} ${legs(p).map(leg).join('・')}`;
 const calc=()=>{B=PTS.map(p=>({b:bearing(me,p.g),d:dist(me,p.g)}))};
 let auto=true;
-function fit(){auto=true;const q=[...PTS.map(p=>p.g),me],xs=q.map(p=>X(p[1])),ys=q.map(p=>Y(p[0])),a=Math.min(...xs),b=Math.max(...xs),d=Math.min(...ys),e=Math.max(...ys);
- view={x:(a+b)/2,y:(d+e)/2,s:Math.min((W-70)/(b-a),(H-110)/(e-d))};dirty=true}
+function fit(){auto=true;const C=Math.cos(rot),S=Math.sin(rot),q=[...PTS.map(p=>p.g),me].map(p=>[X(p[1]),Y(p[0])]),xs=q.map(p=>C*p[0]-S*p[1]),ys=q.map(p=>S*p[0]+C*p[1]),a=Math.min(...xs),b=Math.max(...xs),d=Math.min(...ys),e=Math.max(...ys),u=(a+b)/2,v=(d+e)/2;
+ view={x:C*u+S*v,y:C*v-S*u,s:Math.min((W-70)/(b-a),(H-110)/(e-d))};dirty=true}
 function near(){auto=false;view={x:X(me[1]),y:Y(me[0]),s:Math.max(5000,view.s)};dirty=true}
 const land=['near','far'].map(k=>{const p=new Path2D();for(const r of GEO[k]){for(let i=0;i<r.length;i+=2)p[i?'lineTo':'moveTo'](X(r[i]),Y(r[i+1]));p.closePath()}return p});
 // 詳細地図: 地理院タイル(淡色地図)。読めないとき・圏外では内蔵の簡易地図のまま
@@ -110,34 +117,35 @@ function tile(z,x,y,want){const k=z+'/'+x+'/'+y;let t=TC.get(k);
  else if(want){TC.delete(k);TC.set(k,t)}
  return t.ok?t.im:null}
 function tiles(dark){
+ const bw=Math.abs(W*Math.cos(rot))+Math.abs(H*Math.sin(rot)),bh=Math.abs(H*Math.cos(rot))+Math.abs(W*Math.sin(rot)),g=rot?.6:0;c.save();c.translate(W/2,H/2);c.rotate(rot);c.translate(-W/2,-H/2);
  const z=Math.max(5,Math.min(18,Math.round(Math.log2(360*view.s/256)+.4))),n=2**z,u=360/n,f=v=>Math.floor((v+180)/u);let drew=false;
- for(let y=Math.max(0,f(view.y-H/2/view.s));y<=Math.min(n-1,f(view.y+H/2/view.s));y++)for(let x=Math.max(0,f(view.x-W/2/view.s));x<=Math.min(n-1,f(view.x+W/2/view.s));x++){
+ for(let y=Math.max(0,f(view.y-bh/2/view.s));y<=Math.min(n-1,f(view.y+bh/2/view.s));y++)for(let x=Math.max(0,f(view.x-bw/2/view.s));x<=Math.min(n-1,f(view.x+bw/2/view.s));x++){
   const l=Math.round((x*u-180-view.x)*view.s+W/2),t=Math.round((y*u-180-view.y)*view.s+H/2),rr=Math.round(((x+1)*u-180-view.x)*view.s+W/2),bb=Math.round(((y+1)*u-180-view.y)*view.s+H/2);
   let im=tile(z,x,y,true),sx=0,sy=0,sw=256;
   for(let d=1;!im&&d<=4&&z-d>=5;d++){const p=2**d;im=tile(z-d,Math.floor(x/p),Math.floor(y/p),false);if(im){sw=256/p;sx=x%p*sw;sy=y%p*sw}}
-  if(im){c.drawImage(im,sx,sy,sw,sw,l,t,rr-l,bb-t);if(dark){c.fillStyle='rgba(8,20,24,.62)';c.fillRect(l,t,rr-l,bb-t)}drew=true}}
- return drew}
+  if(im){c.drawImage(im,sx,sy,sw,sw,l,t,rr-l+g,bb-t+g);drew=true}}
+ c.restore();if(dark&&drew){c.fillStyle='rgba(8,20,24,.62)';c.fillRect(0,0,W,H)}}
 function draw(){
  const s=getComputedStyle(document.documentElement),probe=n=>{cv.style.color=`var(--${n})`;return getComputedStyle(cv).color},C={};
  for(const n of['sea','land','edge','ink','sub','bg','route','beam'])C[n]=probe(n);
  const r=devicePixelRatio||1;c.setTransform(r,0,0,r,0,0);c.fillStyle=C.sea;c.fillRect(0,0,W,H);
- const M=[r*view.s,0,0,r*view.s,r*(W/2-view.x*view.s),r*(H/2-view.y*view.s)];
+ const co=Math.cos(rot)*view.s,si=Math.sin(rot)*view.s,M=[r*co,r*si,-r*si,r*co,r*(W/2-co*view.x+si*view.y),r*(H/2-si*view.x-co*view.y)];
  c.setTransform(...M);c.lineJoin='round';c.fillStyle=C.land;c.strokeStyle=C.edge;c.lineWidth=.8/view.s;
  c.save();const o=new Path2D();o.rect(view.x-1e3,view.y-1e3,2e3,2e3);o.rect(138.3,Y(36.5),2.7,Y(34.5)-Y(36.5));c.clip(o,'evenodd');c.fill(land[1]);c.stroke(land[1]);c.restore();c.fill(land[0]);c.stroke(land[0]);
  c.setTransform(r,0,0,r,0,0);
  if(canTile&&tileOn)tiles(!/255, 255, 255/.test(C.bg));
  const [mx,my]=px(...me),L=Math.hypot(W,H)*1.5;
- if(head!=null){c.fillStyle=C.beam;c.globalAlpha=.38;c.beginPath();c.moveTo(mx,my);c.arc(mx,my,L,(head-15-90)*R,(head+15-90)*R);c.fill();c.globalAlpha=1;c.strokeStyle=C.ink;c.lineWidth=2;c.beginPath();c.moveTo(mx,my);c.lineTo(mx+L*Math.sin(head*R),my-L*Math.cos(head*R));c.stroke()}
+ if(head!=null){c.fillStyle=C.beam;c.globalAlpha=.38;c.beginPath();c.moveTo(mx,my);c.arc(mx,my,L,(head-15-90)*R+rot,(head+15-90)*R+rot);c.fill();c.globalAlpha=1;c.strokeStyle=C.ink;c.lineWidth=2;c.beginPath();c.moveTo(mx,my);c.lineTo(mx+L*Math.sin(head*R+rot),my-L*Math.cos(head*R+rot));c.stroke()}
  c.strokeStyle=C.route;c.lineWidth=view.s*.0095>=300?6:4;c.lineCap='round';for(const l of ROUTE[dir]){c.beginPath();l.forEach((g,i)=>c[i?'lineTo':'moveTo'](...px(...g)));c.stroke()}
  const kp=view.s*.0095,TK=[]; // 1kmの画面上の長さの目安
  for(let s=dir?6:1;s<=(dir?10:5);s++)TICK[s].forEach((g,j)=>{const m=(j+1)%10>0;if(m&&kp<80)return;const[x,y]=px(g[0],g[1]);if(x<-20||y<-20||x>W+20||y>H+20)return;
-  const k=(j+1)/10,f=k%5==0,h=m&&(j+1)%5==0,l=m?(h?2.6:1.7)*(kp>=300?1.5:1):kp<12?(f?3.4:1.8):f?5.5:4, /* 点の半径 */dx=-Math.sin(g[2])*l,dy=Math.cos(g[2])*l;TK.push({x,y,k,s,f,m,h,dx,dy,l});
+  const k=(j+1)/10,f=k%5==0,h=m&&(j+1)%5==0,l=m?(h?2.6:1.7)*(kp>=300?1.5:1):kp<12?(f?3.4:1.8):f?5.5:4, /* 点の半径 */dx=-Math.sin(g[2]+rot)*l,dy=Math.cos(g[2]+rot)*l;TK.push({x,y,k,s,f,m,h,dx,dy,l});
   const big=!m&&(f||kp>=12);c.beginPath();c.arc(x,y,l,0,7);c.fillStyle=big?C.ink:C.bg;c.fill();if(big||h){c.strokeStyle=big?C.bg:C.ink;c.lineWidth=big?1.8:1;c.stroke()}});
  const t=sel>=0?sel:head!=null?face:-1;
  if(head!=null||sel>=0){c.setLineDash([3,7]);c.strokeStyle=C.ink;c.lineWidth=2;c.beginPath();c.moveTo(mx,my);c.lineTo(...px(...PTS[t].g));c.stroke();c.setLineDash([])}
  PTS.forEach((p,i)=>{if(!vis(i))return;const[x,y]=px(...p.g);c.beginPath();c.arc(x,y,i==t?9:p.k==2?7:5,0,7);c.fillStyle=i==t?C.beam:p.k==2?C.route:C.bg;c.strokeStyle=i==t?C.ink:C.route;c.lineWidth=2.5;c.fill();c.stroke()});
  c.fillStyle='#0a66ff';c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.arc(mx,my,9,0,7);c.fill();c.stroke();
- if(head!=null){c.save();c.translate(mx,my);c.rotate(head*R);c.beginPath();c.moveTo(0,-26);c.lineTo(8,-13);c.lineTo(-8,-13);c.closePath();c.fill();c.lineWidth=2;c.stroke();c.restore()}
+ if(head!=null){c.save();c.translate(mx,my);c.rotate(head*R+rot);c.beginPath();c.moveTo(0,-26);c.lineTo(8,-13);c.lineTo(-8,-13);c.closePath();c.fill();c.lineWidth=2;c.stroke();c.restore()}
  const dots=PTS.map((p,j)=>vis(j)&&(p.k==2||j==t)?px(...p.g):[-99,-99]);
  const used=[[mx-12,my-12,mx+12,my+12]];
  [...PTS.keys()].filter(vis).sort((a,b)=>(b==t)-(a==t)||PTS[b].k-PTS[a].k).forEach(i=>{const p=PTS[i],[x,y]=px(...p.g);if(x<0||y<0||x>W||y>H)return;
@@ -145,14 +153,15 @@ function draw(){
   const sub=[big?`現在地から${km(B[i].d)}`:km(B[i].d)];if(big){const g=legs(p).filter(q=>q[2]).map(q=>`${q[0]}区${q[3]?'':'約'}${q[1].toFixed(1)}km`).join('・');if(g)sub.push(g)}
   const F=c.font,F2="700 12px 'Zen Kaku Gothic New','Hiragino Sans','Noto Sans JP',sans-serif";c.font=F2;const w=Math.max(nw,...sub.map(v=>c.measureText(v).width)),e=sub.length*14;c.font=F;
   for(const[a,b]of[[x+12,y+z/3-e/2],[x-12-w,y+z/3-e/2],[x-w/2,y-13-e],[x-w/2,y+z+11],[x+10,y-10-e],[x-10-w,y+z+8],...(p.k==2||i==t?[[x+14,y+z+18],[x-w/2,y+z+26]]:[])]){const q=[a-2,b-z,a+w+2,b+4+e];
-   if(q[0]<2||q[2]>W-2||q[1]<2||q[3]>H-2||q[0]<44&&q[3]>H-56||canTile&&q[2]>W-104&&q[3]>H-82||used.some(u=>q[0]<u[2]&&q[2]>u[0]&&q[1]<u[3]&&q[3]>u[1])||i!=t&&dots.some(([X,Y],j)=>j!=i&&q[0]<X+5&&q[2]>X-5&&q[1]<Y+5&&q[3]>Y-5))continue;
+   if(q[0]<2||q[2]>W-2||q[1]<2||q[3]>H-2||q[0]<(rot?88:64)&&q[3]>H-70||canTile&&q[2]>W-104&&q[3]>H-82||used.some(u=>q[0]<u[2]&&q[2]>u[0]&&q[1]<u[3]&&q[3]>u[1])||i!=t&&dots.some(([X,Y],j)=>j!=i&&q[0]<X+5&&q[2]>X-5&&q[1]<Y+5&&q[3]>Y-5))continue;
    used.push(q);if(b>y+z+15){c.strokeStyle=C.ink;c.lineWidth=1.5;c.beginPath();c.moveTo(x,y+(p.k==2?8:6));c.lineTo(Math.max(a,Math.min(a+w,x)),b-z);c.stroke()}c.lineWidth=4;c.strokeStyle=C.bg;c.strokeText(p.n,a,b);c.fillStyle=C.ink;c.fillText(p.n,a,b);c.font=F2;sub.forEach((v,j)=>{const Y=b+14*(j+1);c.strokeText(v,a,Y);c.fillStyle=j?C.ink:C.route;c.fillText(v,a,Y)});break}});
  // 目盛りの数字: 引きでは5kmごと、寄ると1kmごと
  if(kp>=7){c.textAlign='center';TK.sort((a,b)=>b.f-a.f||a.m-b.m||b.h-a.h);for(const m of TK){if(!m.f&&kp<30||m.m&&kp<(m.h?160:300))continue;const v=m.m?m.k.toFixed(1):m.f||kp>=90?`${m.s}区${m.k}km`:`${m.k}`;c.font=`${m.f||!m.m&&kp>=80?900:700} ${m.f?13:12}px 'Zen Kaku Gothic New','Hiragino Sans','Noto Sans JP',sans-serif`;const w=c.measureText(v).width;
   for(const g of[1,-1]){const L=m.l+6,a=m.x+g*m.dx/m.l*(L+w/2),b=m.y+g*m.dy/m.l*(L+6)+4,q=[a-w/2-1,b-12,a+w/2+1,b+3];
-   if(q[0]<2||q[2]>W-2||q[1]<2||q[3]>H-2||q[0]<44&&q[3]>H-56||canTile&&q[2]>W-104&&q[3]>H-82||used.some(u=>q[0]<u[2]&&q[2]>u[0]&&q[1]<u[3]&&q[3]>u[1]))continue;
+   if(q[0]<2||q[2]>W-2||q[1]<2||q[3]>H-2||q[0]<(rot?88:64)&&q[3]>H-70||canTile&&q[2]>W-104&&q[3]>H-82||used.some(u=>q[0]<u[2]&&q[2]>u[0]&&q[1]<u[3]&&q[3]>u[1]))continue;
    used.push(q);c.lineWidth=4;c.strokeStyle=C.bg;c.strokeText(v,a,b);c.fillStyle=C.ink;c.fillText(v,a,b);break}}}
- c.font="900 15px sans-serif";c.textAlign='center';c.strokeStyle=C.bg;c.lineWidth=4;c.strokeText('北',24,H-14);c.fillStyle=C.ink;c.fillText('北',24,H-14);c.beginPath();c.moveTo(24,H-52);c.lineTo(32,H-32);c.lineTo(24,H-37);c.lineTo(16,H-32);c.fill();c.textAlign='start';
+ c.textAlign='start';
+ const nb=$('north');nb.classList.toggle('on',rot!=0);nb.querySelector('svg').style.transform=`rotate(${rot}rad)`;nb.querySelector('span').textContent=rot?'北に戻す':'北';
 }
 $('list').innerHTML=PTS.map((p,i)=>`<li><button data-i="${i}" aria-pressed="false"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 2 25 27 15 21 5 27z"/></svg><span>${p.n}<small></small></span><span class="d"></span></button></li>`).join('');
 const rows=[...document.querySelectorAll('#list button')];
@@ -229,18 +238,24 @@ $('all').onclick=fit;$('near').onclick=near;
 const setPick=v=>{picking=v;$('pick').setAttribute('aria-pressed',v);v?say('現在地にする場所を地図で押してください。'):note()};
 $('pick').onclick=()=>setPick(!picking);
 $('list').onclick=e=>{const b=e.target.closest('button');if(b){const i=+b.dataset.i;sel=sel==i?-1:i;dirty=true}};
-// 地図操作: 移動・拡大のみ(回転しない)
+// 地図操作: 移動・拡大・回転
 const ptr=new Map();let moved=0;const at=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
-const zoom=(k,x,y)=>{const s=Math.min(120000,Math.max(12,view.s*k));k=s/view.s;view.x+=(x-W/2)/view.s*(1-1/k);view.y+=(y-H/2)/view.s*(1-1/k);view.s=s;auto=false;dirty=true};
-cv.onpointerdown=e=>{try{cv.setPointerCapture(e.pointerId)}catch{}if(!ptr.size)moved=0;ptr.set(e.pointerId,at(e))};
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),zoom=(k,x,y)=>{const w=inv(x,y);view.s=Math.min(120000,Math.max(12,view.s*k));pin(w,x,y);auto=false;dirty=true};
+let twist=0,turning=false,spin=0;
+function north(){cancelAnimationFrame(spin);const a=rot,t0=performance.now(),ms=matchMedia('(prefers-reduced-motion:reduce)').matches?1:250;
+ const st=t=>{const k=Math.min(1,Math.max(0,(t-t0)/ms));rot=k<1?a*(1-k)**2:0;if(auto)fit();dirty=true;if(k<1)spin=requestAnimationFrame(st)};spin=requestAnimationFrame(st)}
+$('north').onclick=north;
+cv.onpointerdown=e=>{try{cv.setPointerCapture(e.pointerId)}catch{}cancelAnimationFrame(spin);if(!ptr.size)moved=0;twist=0;turning=false;ptr.set(e.pointerId,at(e))};
 cv.onpointermove=e=>{const o=ptr.get(e.pointerId);if(!o)return;const n=at(e),z=[...ptr].find(([k])=>k!=e.pointerId)?.[1];moved+=Math.hypot(n[0]-o[0],n[1]-o[1]);
- if(z){ // 2本指の中心にある地点を、指の中心に固定したまま拡大・移動する
-  zoom(Math.hypot(n[0]-z[0],n[1]-z[1])/Math.max(1,Math.hypot(o[0]-z[0],o[1]-z[1])),(o[0]+z[0])/2,(o[1]+z[1])/2);view.x-=(n[0]-o[0])/2/view.s;view.y-=(n[1]-o[1])/2/view.s}
- else{auto=false;view.x-=(n[0]-o[0])/view.s;view.y-=(n[1]-o[1])/view.s}
+ if(z){ // 2本指の中心にある地点を指の中心に固定したまま、拡大・移動・回転する
+  const ox=(o[0]+z[0])/2,oy=(o[1]+z[1])/2,w=inv(ox,oy),da=wrap(Math.atan2(n[1]-z[1],n[0]-z[0])-Math.atan2(o[1]-z[1],o[0]-z[0]));
+  twist+=da;if(!turning&&Math.abs(twist)>.17){turning=true;twist=0}else if(turning)rot=wrap(rot+da); // 約10度ひねるまでは回さない
+  zoom(Math.hypot(n[0]-z[0],n[1]-z[1])/Math.max(1,Math.hypot(o[0]-z[0],o[1]-z[1])),ox,oy);pin(w,(n[0]+z[0])/2,(n[1]+z[1])/2)}
+ else{const w=inv(...o);pin(w,...n);auto=false}
  ptr.set(e.pointerId,n);dirty=true};
-cv.onpointercancel=e=>ptr.delete(e.pointerId);
-cv.onpointerup=e=>{const p=at(e);ptr.delete(e.pointerId);if(moved>8||ptr.size)return;
- if(picking){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null}me=[invY((p[1]-H/2)/view.s+view.y),(p[0]-W/2)/view.s+view.x];sample=false;gps='指定した地点から計算しています。';save('me',me);place();setPick(false);return}
+const lift=e=>{ptr.delete(e.pointerId);if(ptr.size<2&&turning){turning=false;if(Math.abs(rot)<.12)north()}};cv.onpointercancel=lift;
+cv.onpointerup=e=>{const p=at(e);lift(e);if(moved>8||ptr.size)return;
+ if(picking){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null}const w=inv(...p);me=[invY(w[1]),w[0]];sample=false;gps='指定した地点から計算しています。';save('me',me);place();setPick(false);return}
  let b=-1,m=26;PTS.forEach((q,i)=>{if(!vis(i))return;const[x,y]=px(...q.g),d=Math.hypot(x-p[0],y-p[1]);if(d<m)m=d,b=i});sel=b==sel?-1:b;dirty=true;if(sel>=0)rows[sel].scrollIntoView({block:'nearest'})};
 for(const t of['gesturestart','gesturechange'])$('map').addEventListener(t,e=>e.preventDefault());
 cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.002),...at(e))},{passive:false});
